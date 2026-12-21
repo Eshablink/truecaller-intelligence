@@ -1,0 +1,53 @@
+name: Truecaller Intelligence Pages
+on:
+  push:
+    branches: [main]
+    paths: ['truecaller/**', 'streamlit/truecaller-streamlit/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Prepare and test Truecaller Intelligence
+        run: |
+          python truecaller/prepare_data.py streamlit/truecaller-streamlit/truecaller_reviews.csv
+          node --test truecaller/test.mjs
+          node truecaller/browser.cjs
+      - name: Package static demo
+        run: |
+          mkdir -p public/screenshots
+          cp truecaller/{index.html,style.css,app.mjs,analytics.mjs,data.json} public/
+          cp truecaller/*.jpg public/screenshots/
+          touch public/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+  deploy:
+    needs: build-and-test
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy verified demo
+        id: deployment
+        uses: actions/deploy-pages@v4
